@@ -9,6 +9,10 @@ class Chip8 {
   Chip8();
   void loadROM(const char* path);
   void cycle();
+  void tickTimers();
+
+  void setKey(int i, u8 v) { keys[i] = v; }
+  u8 getSoundTimer() const { return soundTimer; }
 
   std::array<u8, 64 * 32> display{};
   bool drawFlag = false;

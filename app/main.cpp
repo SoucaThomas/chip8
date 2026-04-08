@@ -1,84 +1,148 @@
-#include "chip8.hpp"
 #include <SDL.h>
+
+#include <cstdlib>
 #include <iostream>
 
-// CHIP-8 keypad layout → SDL key mapping:
-//
-// CHIP-8 keypad:    Keyboard mapping:
-// 1 2 3 C           1 2 3 4
-// 4 5 6 D           Q W E R
-// 7 8 9 E           A S D F
-// A 0 B F           Z X C V
+#include "chip8.hpp"
+
+// CHIP-8 keypad → SDL scancode mapping
+// Keypad:     Keyboard:
+// 1 2 3 C     1 2 3 4
+// 4 5 6 D     Q W E R
+// 7 8 9 E     A S D F
+// A 0 B F     Z X C V
+
+static constexpr int SCALE = 15;
+static constexpr int CYCLES_PER_FRAME = 10;
+
+static int scancodeToKey(SDL_Scancode sc) {
+  switch (sc) {
+    case SDL_SCANCODE_1:
+      return 0x1;
+    case SDL_SCANCODE_2:
+      return 0x2;
+    case SDL_SCANCODE_3:
+      return 0x3;
+    case SDL_SCANCODE_4:
+      return 0xC;
+    case SDL_SCANCODE_Q:
+      return 0x4;
+    case SDL_SCANCODE_W:
+      return 0x5;
+    case SDL_SCANCODE_E:
+      return 0x6;
+    case SDL_SCANCODE_R:
+      return 0xD;
+    case SDL_SCANCODE_A:
+      return 0x7;
+    case SDL_SCANCODE_S:
+      return 0x8;
+    case SDL_SCANCODE_D:
+      return 0x9;
+    case SDL_SCANCODE_F:
+      return 0xE;
+    case SDL_SCANCODE_Z:
+      return 0xA;
+    case SDL_SCANCODE_X:
+      return 0x0;
+    case SDL_SCANCODE_C:
+      return 0xB;
+    case SDL_SCANCODE_V:
+      return 0xF;
+    default:
+      return -1;
+  }
+}
 
 int main(int argc, char* argv[]) {
-    // --- Argument parsing ---
-    // Expect one argument: the path to a CHIP-8 ROM file
-    // Print usage and exit if missing
+  if (argc < 2) {
+    std::cerr << "Usage: " << argv[0] << " <rom>\n";
+    return 1;
+  }
 
-    // --- Initialize the CHIP-8 ---
-    // Create a Chip8 instance
-    // Call initialize() to reset all state and load the fontset
-    // Call load_rom(argv[1]) — exit with error message if it fails
+  Chip8 chip8;
+  chip8.loadROM(argv[1]);
 
-    // --- SDL initialization ---
-    // SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)
-    // Create a window: title "CHIP-8", size = 64*scale x 32*scale (scale ~10-20)
-    // Create an SDL_Renderer with SDL_RENDERER_ACCELERATED
-    // Create an SDL_Texture with SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 64x32
-    // Handle errors: print SDL_GetError() and exit
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0) {
+    std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
+    return 1;
+  }
 
-    // --- Timing setup ---
-    // Target ~540 Hz for CPU cycles (roughly 9 cycles per frame at 60 FPS)
-    // Target 60 Hz for timer ticks and display refresh
-    // Store last_cycle_time and last_timer_time using SDL_GetPerformanceCounter()
+  SDL_Window* window =
+      SDL_CreateWindow("CHIP-8", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                       64 * SCALE, 32 * SCALE, SDL_WINDOW_SHOWN);
+  if (!window) {
+    std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+    SDL_Quit();
+    return 1;
+  }
 
-    // --- Main loop ---
-    // bool running = true;
-    // while (running) {
+  SDL_Renderer* renderer =
+      SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+  if (!renderer) {
+    std::cerr << "SDL_CreateRenderer failed: " << SDL_GetError() << "\n";
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 1;
+  }
 
-        // --- Input handling ---
-        // SDL_Event event;
-        // while (SDL_PollEvent(&event)) {
-        //     Handle SDL_QUIT → running = false
-        //
-        //     Handle SDL_KEYDOWN and SDL_KEYUP:
-        //       Map SDL scancodes to CHIP-8 key indices (0x0–0xF)
-        //       Set chip8.keypad[key] = 1 on KEYDOWN, 0 on KEYUP
-        //
-        //     Optional: ESC key → running = false
-        //     Optional: pause/reset hotkeys
-        // }
+  SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                           SDL_TEXTUREACCESS_STREAMING, 64, 32);
+  if (!texture) {
+    std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << "\n";
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 1;
+  }
 
-        // --- CPU cycles ---
-        // Run multiple CPU cycles per frame to hit ~540 Hz:
-        // for (int i = 0; i < CYCLES_PER_FRAME; i++) {
-        //     chip8.emulate_cycle();
-        // }
+  uint32_t pixels[64 * 32];
+  bool running = true;
 
-        // --- Timer tick ---
-        // Call chip8.tick_timers() once per frame (60 Hz)
-        // If sound_timer > 0, play audio (or just print a beep placeholder)
+  while (running) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      switch (event.type) {
+        case SDL_QUIT:
+          running = false;
+          break;
+        case SDL_KEYDOWN:
+        case SDL_KEYUP: {
+          if (event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+            running = false;
+            break;
+          }
+          int key = scancodeToKey(event.key.keysym.scancode);
+          if (key >= 0) {
+            chip8.setKey(key, event.type == SDL_KEYDOWN ? 1 : 0);
+          }
+        } break;
+      }
+    }
 
-        // --- Rendering ---
-        // if (chip8.draw_flag) {
-        //     Update the SDL texture with chip8.display[] data:
-        //       SDL_UpdateTexture(texture, nullptr, chip8.display.data(), 64 * sizeof(uint32_t))
-        //     Clear the renderer
-        //     Copy the texture to the renderer (SDL_RenderCopy — stretches 64x32 to window size)
-        //     SDL_RenderPresent()
-        //     chip8.draw_flag = false;
-        // }
+    for (int i = 0; i < CYCLES_PER_FRAME; i++) {
+      chip8.cycle();
+    }
 
-        // --- Frame delay ---
-        // SDL_Delay() or use precise timing to cap at ~60 FPS
-        // A simple approach: SDL_Delay(16) for ~60 FPS
-    // }
+    chip8.tickTimers();
 
-    // --- Cleanup ---
-    // SDL_DestroyTexture()
-    // SDL_DestroyRenderer()
-    // SDL_DestroyWindow()
-    // SDL_Quit()
+    if (chip8.drawFlag) {
+      for (int i = 0; i < 64 * 32; i++) {
+        pixels[i] = chip8.display[i] ? 0xFFFFFFFF : 0xFF000000;
+      }
+      SDL_UpdateTexture(texture, nullptr, pixels, 64 * sizeof(uint32_t));
+      SDL_RenderClear(renderer);
+      SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+      SDL_RenderPresent(renderer);
+      chip8.drawFlag = false;
+    }
 
-    return 0;
+    SDL_Delay(16);  // ~60 FPS
+  }
+
+  SDL_DestroyTexture(texture);
+  SDL_DestroyRenderer(renderer);
+  SDL_DestroyWindow(window);
+  SDL_Quit();
+  return 0;
 }

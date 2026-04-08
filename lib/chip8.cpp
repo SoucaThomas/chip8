@@ -45,7 +45,9 @@ void Chip8::cycle() {
   PC += 2;
 
   executeOpcode(opcode);
+}
 
+void Chip8::tickTimers() {
   if (delayTimer > 0) delayTimer--;
   if (soundTimer > 0) soundTimer--;
 }
