@@ -1,5 +1,8 @@
 #include "chip8.hpp"
 
+#include <cstdint>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <ios>
 #include <stdexcept>
@@ -101,6 +104,12 @@ void Chip8::executeOpcode(u16 opcode) {
       }
     } break;
 
+    case 0x5000: {  // $5XY0 - skip if VX == VY
+      if (V[X] == V[Y]) {
+        PC += 2;
+      }
+    } break;
+
     case 0x6000: {  // $6XNN - set VX to NN
       V[X] = NN;
     } break;
@@ -109,8 +118,94 @@ void Chip8::executeOpcode(u16 opcode) {
       V[X] += NN;
     } break;
 
+    case 0x8000: {
+      switch (N) {
+        case 0x0: {  // $8XY0 - set VX to VY
+          V[X] = V[Y];
+        } break;
+
+        case 0x1: {  // $8XY1 - Binary OR VX = VX | VY, VY is not affected
+          V[X] |= V[Y];
+        } break;
+
+        case 0x2: {  // $8XY2 - Binary AND VX = VX & VY, VY is not affected
+          V[X] &= V[Y];
+        } break;
+
+        case 0x3: {  // $8XY3 - Logical XOR VX = VX ^ VY, VY is not affected
+          V[X] ^= V[Y];
+        } break;
+
+        case 0x4: {  // $8XY3 - Add VX = VX + VY, VY is not affected ( carry is
+                     // set if overflow )
+          if (u16(V[X] + V[Y]) > UINT8_MAX) {
+            V[0xF] = 1;
+          } else {
+            V[0xF] = 0;
+          }
+
+          V[X] = V[X] + V[Y];
+        } break;
+
+        case 0x5: {  // $8XY5 - Sub VX = VX - VY
+          if (V[X] >= V[Y]) {
+            V[0xF] = 1;
+          } else {
+            V[0xF] = 0;
+          }
+
+          V[X] = V[X] - V[Y];
+        } break;
+
+        case 0x7: {  // $8XY7 - Sub VX = VY - VX
+          if (V[Y] >= V[X]) {
+            V[0xF] = 1;
+          } else {
+            V[0xF] = 0;
+          }
+
+          V[X] = V[Y] - V[X];
+        } break;
+
+        case 0x6: {  // $8XY6 - Shift Right
+          //* Configurable
+          //* https://tobiasvl.github.io/blog/write-a-chip-8-emulator/#8xy6-and-8xye-shift
+          if (legacyShift) {
+            V[X] = V[Y];
+          }
+
+          u16 shifted = V[X] & 0x1;
+          V[X] >>= 0x1;
+          V[0xF] = shifted;
+        } break;
+
+        case 0xE: {  // $8XYE — Shift Left
+          if (legacyShift) {
+            V[X] = V[Y];
+          }
+
+          u16 shifted = (V[X] >> 7) & 0x1;
+          V[X] <<= 0x1;
+          V[0xF] = shifted;
+        } break;
+      }
+    } break;
+
+    case 0x9000: {  // $9XY0 - skip if VX != VY
+      if (V[X] != V[Y]) {
+        PC += 2;
+      }
+    } break;
+
     case 0xA000: {  // $ANNN - set index to NNN
       I = NNN;
+    } break;
+
+    case 0xC000: {  // $CXNN - random
+      srand(time(nullptr));
+      u16 random = std::rand() % NN;
+
+      V[X] = random & NN;
     } break;
 
     case 0xD000: {  // $DXYN - draw n pixels from sprite
@@ -133,6 +228,85 @@ void Chip8::executeOpcode(u16 opcode) {
         }
       }
       drawFlag = true;
+    } break;
+
+    case 0xE000: {
+      switch (NN) {
+        case 0x9E: {  // EX9E - skip if key VX is pressed
+          if (keys[V[X] & 0xF]) {
+            PC += 2;
+          }
+        } break;
+
+        case 0xA1: {  // EXA1 - skip if key VX is not pressed
+          if (!keys[V[X] & 0xF]) {
+            PC += 2;
+          }
+        } break;
+      }
+    } break;
+
+    case 0xF000: {
+      switch (NN) {
+        case 0x07: {  // FX07 - set VX to delay timer
+          V[X] = delayTimer;
+        } break;
+
+        case 0x15: {  // FX15 - set delay timer to VX
+          delayTimer = V[X];
+        } break;
+
+        case 0x18: {  // FX18 - set sound timer to VX
+          soundTimer = V[X];
+        } break;
+
+        case 0x1E: {  // FX1E - add VX to I
+          I += V[X];
+          if (I > 0x0FFF) {
+            V[0xF] = 1;
+          }
+        } break;
+
+        case 0x0A: {  // FX0A - wait for key press
+          bool keyPressed = false;
+          for (int k = 0; k < 16; k++) {
+            if (keys[k]) {
+              V[X] = k;
+              keyPressed = true;
+              break;
+            }
+          }
+          if (!keyPressed) {
+            PC -= 2;  // repeat this instruction
+          }
+        } break;
+
+        case 0x29: {  // FX29 - set I to font character address
+          I = 0x050 + (V[X] & 0x0F) * 5;
+        } break;
+
+        case 0x33: {  // FX33 - BCD conversion
+          memory[I] = V[X] / 100;
+          memory[I + 1] = (V[X] / 10) % 10;
+          memory[I + 2] = V[X] % 10;
+        } break;
+
+        case 0x55: {  // FX55 - store V0..VX to memory at I
+          for (int r = 0; r <= X; r++) {
+            memory[I + r] = V[r];
+          }
+        } break;
+
+        case 0x65: {  // FX65 - load V0..VX from memory at I
+          for (int r = 0; r <= X; r++) {
+            V[r] = memory[I + r];
+          }
+        } break;
+      }
+    } break;
+
+    default: {
+      printf("0x%04x NOT IMPLEMENTED\n", opcode);
     } break;
   }
 }

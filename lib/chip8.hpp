@@ -16,6 +16,7 @@ class Chip8 {
 
   std::array<u8, 64 * 32> display{};
   bool drawFlag = false;
+  bool legacyShift = true;
 
  private:
   //   Registers
